@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AD Ágape Financeiro — v7.9 (aceita forma de pagamento e abate de pendência vindos da IA — pronto para o Apps Script v4 com todas as diretrizes) -->
+<!-- AD Ágape Financeiro — v8.0 (selo no card mostra quem interpretou: IA (online) ou Offline (regras do aparelho), com o motivo ao tocar) -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -112,7 +112,10 @@ summary{cursor:pointer;font-weight:700}
 .chatfeed>*{flex-shrink:0}
 .lcard{align-self:flex-start;max-width:94%;background:var(--card);border:1px solid var(--gold);border-radius:16px;border-bottom-left-radius:4px;box-shadow:var(--shadow);overflow:hidden}
 .lcard.done{border-color:var(--line)}
-.lcard-h{padding:11px 14px;font-weight:800;border-bottom:1px solid var(--line);font-size:14px}
+.lcard-h{padding:11px 14px;font-weight:800;border-bottom:1px solid var(--line);font-size:14px;display:flex;align-items:center;gap:8px}
+.via{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.via.ia{background:var(--green-bg);color:var(--green)}
+.via.off{background:var(--blue-bg);color:var(--blue)}
 .lcard.done .lcard-h{color:var(--green);border-bottom:none}
 .lcard-fields{padding:4px 6px}
 .lf{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border-radius:10px;cursor:pointer;font-size:13px;color:var(--muted)}
@@ -1757,13 +1760,17 @@ function chatMsg(m){
 function cardHtml(m){
   const p=m.p;
   const payL=p.pay==='D'?ic('cash',13)+' Dinheiro':ic('pix',13)+' Pix/Conta';
+  /* Selo de quem interpretou: IA (online) ou regras do aparelho (offline). */
+  const selo=p.via==='ia'
+    ? '<span class="via ia" title="Interpretado pela IA (online)">'+ic('ai',13)+' IA</span>'
+    : (p.via==='off' ? '<span class="via off" title="'+esc(p.viaMotivo||'regras do aparelho')+'">'+ic('settings',13)+' Offline</span>' : '');
   const rsvL=p.rsv?(p.rsv.dir==='dep'?'Deposita '+fmt(p.rsv.v)+' na '+RESV_NAME[p.rsv.r]:'Usa '+fmt(p.rsv.v)+' da '+RESV_NAME[p.rsv.r]):'';
   // ---- Movimento puro de reserva (depósito/retirada sem despesa/renda base) ----
   if(p.rsvOnly){
     const tit=p.rsv.dir==='dep'?'Depósito na '+RESV_NAME[p.rsv.r]:'Retirada da '+RESV_NAME[p.rsv.r];
     if(m.state==='done')return `<div class="lcard done"><div class="lcard-h">${ic('confirm',16)} Reserva atualizada</div><div class="done-body"><b>${ic('reserve',14)} ${tit}</b> · ${fmt(p.v)} · ${payL}<br><span class="hint">${dBr(p.d)}</span></div></div>`;
     const row=(f,ic,lb,val)=>`<div class="lf" data-cardid="${m.id}" data-f="${f}"><span>${ic} ${lb}</span><b>${val}</b></div>`;
-    return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('reserve',16)} ${tit}</div><div class="lcard-fields">`+
+    return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('reserve',16)} ${tit}${selo}</div><div class="lcard-fields">`+
       row('d',ic('calendar',15),'Data',dBr(p.d))+row('rr',ic('reserve',15),'Reserva',RESV_NAME[p.rsv.r])+row('v',ic('currency',15),'Valor',fmt(p.v))+row('pay',ic('card',15),'Pagamento',p.pay==='D'?'Dinheiro':'Pix/Conta')+
       `</div><div class="lcard-btns"><button class="btn" data-act="confirm" data-cardid="${m.id}">${ic('confirm',15)} Confirmar</button><button class="btn sec" data-act="cancel" data-cardid="${m.id}" title="Descartar">${ic('remove',15)}</button></div></div>`;
   }
@@ -1777,17 +1784,17 @@ function cardHtml(m){
     }
     const grow=(f,ic,lb,val)=>`<div class="lf" data-cardid="${m.id}" data-f="${f}"><span>${ic} ${lb}</span><b>${val}</b></div>`;
     const payRow=(x,i)=>`<div class="lf" data-cardid="${m.id}" data-f="v@${i}"><span>${payLabel(x)}</span><b>${fmt(x.v)}</b></div>`;
-    return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('file-check',16)} ${its.length} lançamentos numa frase</div><div class="lcard-fields">`+
+    return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('file-check',16)} ${its.length} lançamentos numa frase${selo}</div><div class="lcard-fields">`+
       grow('d',ic('calendar',15),'Data',dBr(p.d))+grow('a',ic('home',15),'Área',AREAS[p.a])+grow('t',ic('list-checks',15),'Tipo',TIPOS[p.t])+
       grow('c',ic('folder',15),'Categoria',esc(p.c))+grow('s',ic('tag',15),'Sub',esc(p.s||'—'))+grow('n',ic('align-left',15),'Descrição',esc(p.n))+
       its.map(payRow).join('')+
       `<div class="lf" style="border-top:1px solid var(--line);margin-top:2px"><span>Σ Total</span><b style="color:var(--green);font-size:15px">${fmt(tot)}</b></div>`+
       `</div><div class="lcard-btns"><button class="btn" data-act="confirm" data-cardid="${m.id}">${ic('confirm',15)} Confirmar os ${its.length}</button><button class="btn sec" data-act="cancel" data-cardid="${m.id}" title="Descartar">${ic('remove',15)}</button></div></div>`;
   }
-  if(m.state==='done')return `<div class="lcard done"><div class="lcard-h">${ic('confirm',16)} Lançamento registrado</div><div class="done-body"><b>${esc(p.n)}</b> · ${fmt(p.v)} · ${payL}<br><span class="hint">${TIPOS[p.t]} · ${esc(p.c)}${p.s?' › '+esc(p.s):''} · ${dBr(p.d)}</span>${rsvL?'<br><span class="hint">'+ic('reserve',13)+' '+rsvL+'</span>':''}</div></div>`;
+  if(m.state==='done')return `<div class="lcard done"><div class="lcard-h">${ic('confirm',16)} Lançamento registrado${selo}</div><div class="done-body"><b>${esc(p.n)}</b> · ${fmt(p.v)} · ${payL}<br><span class="hint">${TIPOS[p.t]} · ${esc(p.c)}${p.s?' › '+esc(p.s):''} · ${dBr(p.d)}</span>${rsvL?'<br><span class="hint">'+ic('reserve',13)+' '+rsvL+'</span>':''}</div></div>`;
   const row=(f,ic,lb,val)=>`<div class="lf" data-cardid="${m.id}" data-f="${f}"><span>${ic} ${lb}</span><b>${val}</b></div>`;
   const rowRO=(ic,lb,val)=>`<div class="lf" style="opacity:.85"><span>${ic} ${lb}</span><b>${val}</b></div>`;
-  return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('file-check',16)} Lançamento encontrado</div><div class="lcard-fields">`+
+  return `<div class="lcard" data-cardid="${m.id}"><div class="lcard-h">${ic('file-check',16)} Lançamento encontrado${selo}</div><div class="lcard-fields">`+
     row('d',ic('calendar',15),'Data',dBr(p.d))+row('a',ic('home',15),'Área',AREAS[p.a])+row('t',ic('list-checks',15),'Tipo',TIPOS[p.t])+
     row('c',ic('folder',15),'Categoria',esc(p.c))+row('s',ic('tag',15),'Sub',esc(p.s||'—'))+row('n',ic('align-left',15),'Descrição',esc(p.n))+row('v',ic('currency',15),'Valor',fmt(p.v))+row('pay',ic('card',15),'Pagamento',p.pay==='D'?'Dinheiro':'Pix/Conta')+
     (rsvL?rowRO(ic('reserve',15),'Reserva',rsvL):'')+
@@ -2011,6 +2018,7 @@ async function chatSend(){
   const ehReserva=/\breserva\b/i.test(raw);
   if(S.cfg.ai&&syncCfg()&&navigator.onLine&&!ehReserva){try{items=await aiParse(raw);}catch(e){}}
   if(items&&items.length){
+    items.forEach(p=>{p.via='ia';});   // selo: quem interpretou (IA)
     // a IA herda as inteligências locais: abate de pendência, apelidos e forma de pagamento
     const pd=detectaPendRef(raw);
     const payD=/\b(?:em\s+|no\s+)?(?:dinheiro|esp[ée]cie|vivo)\b|\bem\s+m[ãa]os\b/i.test(raw);
@@ -2021,7 +2029,11 @@ async function chatSend(){
       if(p.n)p.n=String(p.n).replace(/[\s,;.:\-–—]*\b(?:a|pra|para|e)?\s*(?:abat\w*|quit\w*|dar\s+baixa|baixar)\s+(?:d?[oa]s?\s+|n[oa]s?\s+|em\s+|as?\s+)?pend[êe]ncias?\b.*$/i,'').trim()||p.c;
     });
   }
-  if(!items||!items.length)items=raw.split('\n').flatMap(parseLineMulti).filter(Boolean);
+  if(!items||!items.length){
+    items=raw.split('\n').flatMap(parseLineMulti).filter(Boolean);
+    const motivo=!S.cfg.ai?'Modo IA desligado':(!syncCfg()?'sem sincronização configurada':(!navigator.onLine?'sem internet':(ehReserva?'comando de reserva (tratado pelas regras)':'a IA não respondeu')));
+    items.forEach(p=>{p.via='off';p.viaMotivo=motivo;});   // selo: regras do aparelho
+  }
   items.forEach(p=>{if(!p.pay)p.pay='C';});
   chatRemove(st.id);
   if(!items||!items.length){chatPush({type:'bot',text:'Não entendi. Tente "dízimo Carlos 150", "mercado 120 hoje" ou pergunte "quanto gastei com lanches em maio?".'});return;}
