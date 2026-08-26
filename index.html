@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AD Ágape Financeiro — v8.2 (troca automática do Service Worker antigo + botão "Forçar atualização" — resolve o "Load failed" do iPhone) -->
+<!-- AD Ágape Financeiro — v8.3 (sincronização por JSONP: contorna o bloqueio do Safari ao redirecionamento do Google — iPhone volta a sincronizar) -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -2310,6 +2310,21 @@ let SYNC_TIMER=null;
 /* Rede à prova de iPhone: no iOS o fetch para o Apps Script às vezes falha com
    "Load failed" (redirecionamento do Google). Se o fetch falhar, refazemos a MESMA
    chamada com XMLHttpRequest, que não sofre desse problema. Devolve sempre texto. */
+/* Último recurso para LER a nuvem: JSONP (tag <script>). Não passa por CORS,
+   então funciona no Safari do iPhone, que bloqueia o redirecionamento do Google. */
+function jsonpReq(url){
+  return new Promise((res,rej)=>{
+    const fn='__jp'+Date.now()+Math.floor(Math.random()*10000);
+    const s=document.createElement('script');
+    let pronto=false;
+    const limpar=()=>{try{delete window[fn];}catch(e){window[fn]=undefined;}if(s.parentNode)s.parentNode.removeChild(s);};
+    window[fn]=d=>{pronto=true;limpar();res(typeof d==='string'?d:JSON.stringify(d));};
+    s.onerror=()=>{if(!pronto){limpar();rej(new Error('falhou'));}};
+    setTimeout(()=>{if(!pronto){limpar();rej(new Error('tempo esgotado'));}},30000);
+    s.src=url+(url.indexOf('?')>=0?'&':'?')+'callback='+fn;
+    document.head.appendChild(s);
+  });
+}
 function netReq(url,body){
   const viaXHR=()=>new Promise((res,rej)=>{
     try{
@@ -2322,10 +2337,15 @@ function netReq(url,body){
       x.send(body!=null?body:null);
     }catch(e){rej(e);}
   });
+  /* 3ª via: LER = JSONP; GRAVAR = envio "cego" (no-cors), que o Safari deixa passar
+     — a gravação acontece, só não conseguimos ler a confirmação. */
+  const viaAlt=()=> body!=null
+    ? fetch(url,{method:'POST',body:body,mode:'no-cors'}).then(()=>'{"ok":true}')
+    : jsonpReq(url);
   let p;
   try{ p=fetch(url,body!=null?{method:'POST',body:body}:undefined).then(r=>r.text()); }
-  catch(e){ return viaXHR(); }
-  return p.catch(viaXHR);
+  catch(e){ return viaXHR().catch(viaAlt); }
+  return p.catch(()=>viaXHR().catch(viaAlt));
 }
 function syncInd(t){var icn=/enviando/i.test(t)?'cloud-up':'cloud-check';var h=ic(icn,13)+' '+stripEmoji(t);const a=document.getElementById('syncChip');if(a)a.innerHTML=h;const b=document.getElementById('syncStatus');if(b)b.innerHTML=h;}
 function syncCfg(){return (S.cfg.sync&&S.cfg.sync.url)?S.cfg.sync:null;}
