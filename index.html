@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AD Ágape Financeiro — v8.0 (selo no card mostra quem interpretou: IA (online) ou Offline (regras do aparelho), com o motivo ao tocar) -->
+<!-- AD Ágape Financeiro — v8.1 (sincronização à prova de iPhone: se o fetch falhar, refaz por XMLHttpRequest — fim do "Load failed") -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -1717,8 +1717,7 @@ async function ocrRun(files){
 async function aiParse(text){
   const c=syncCfg();if(!c||!text||!String(text).trim())return null;
   try{
-    const r=await fetch(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=ai',{method:'POST',body:String(text)});
-    const j=await r.json();
+    const j=JSON.parse(await netReq(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=ai',String(text)));
     if(!j||j.ok!==true||!Array.isArray(j.items)||!j.items.length)return null;
     return j.items.map(it=>{
       let a=it.a==='I'?'I':'P',t=it.t==='E'?'E':'S',cc=it.c,sc=it.s||'';
@@ -1949,8 +1948,7 @@ function encodeWav(chunks,inRate){
 async function transcribeAudio(b64){
   var c=syncCfg();if(!c||!navigator.onLine)return {err:'offline'};
   try{
-    var r=await fetch(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=transcribe&mime='+encodeURIComponent('audio/wav'),{method:'POST',body:b64});
-    var j=await r.json();
+    var j=JSON.parse(await netReq(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=transcribe&mime='+encodeURIComponent('audio/wav'),b64));
     if(j&&j.ok&&j.texto)return {txt:String(j.texto).trim()};
     return {err:(j&&j.error)||'sem texto'};
   }catch(e){return {err:String(e)};}
@@ -2308,14 +2306,34 @@ async function unlockPAsync(){
 
 /*==== SINCRONIZAÇÃO NUVEM (Google Apps Script) ====*/
 let SYNC_TIMER=null;
+/* Rede à prova de iPhone: no iOS o fetch para o Apps Script às vezes falha com
+   "Load failed" (redirecionamento do Google). Se o fetch falhar, refazemos a MESMA
+   chamada com XMLHttpRequest, que não sofre desse problema. Devolve sempre texto. */
+function netReq(url,body){
+  const viaXHR=()=>new Promise((res,rej)=>{
+    try{
+      const x=new XMLHttpRequest();
+      x.open(body!=null?'POST':'GET',url,true);
+      x.timeout=30000;
+      x.onload=()=>res(x.responseText||'');
+      x.onerror=()=>rej(new Error('sem conexão'));
+      x.ontimeout=()=>rej(new Error('tempo esgotado'));
+      x.send(body!=null?body:null);
+    }catch(e){rej(e);}
+  });
+  let p;
+  try{ p=fetch(url,body!=null?{method:'POST',body:body}:undefined).then(r=>r.text()); }
+  catch(e){ return viaXHR(); }
+  return p.catch(viaXHR);
+}
 function syncInd(t){var icn=/enviando/i.test(t)?'cloud-up':'cloud-check';var h=ic(icn,13)+' '+stripEmoji(t);const a=document.getElementById('syncChip');if(a)a.innerHTML=h;const b=document.getElementById('syncStatus');if(b)b.innerHTML=h;}
 function syncCfg(){return (S.cfg.sync&&S.cfg.sync.url)?S.cfg.sync:null;}
 async function cloudPush(){
   const c=syncCfg();if(!c)return;
   try{
     syncInd('☁️ enviando…');
-    const r=await fetch(c.url+'?k='+encodeURIComponent(c.key||''),{method:'POST',body:JSON.stringify(S)});
-    const j=await r.json();
+    const t=await netReq(c.url+'?k='+encodeURIComponent(c.key||''),JSON.stringify(S));
+    const j=JSON.parse(t);
     if(!j||j.ok!==true)throw new Error((j&&j.error)||'erro');
     syncInd('☁️ sincronizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){syncInd('☁️ sem conexão — dados salvos neste aparelho');}
@@ -2363,8 +2381,7 @@ async function cloudPull(silent){
   const c=syncCfg();if(!c)return;
   try{
     if(!silent)syncInd('☁️ verificando a nuvem…');
-    const r=await fetch(c.url+'?k='+encodeURIComponent(c.key||''));
-    const t=await r.text();
+    const t=await netReq(c.url+'?k='+encodeURIComponent(c.key||''));
     if(t.trim().startsWith('<'))throw new Error('resposta inesperada');
     const remote=JSON.parse(t);
     if(remote&&remote.ok===false)throw new Error(remote.error);
@@ -2386,8 +2403,7 @@ async function syncTest(){
   const u=document.getElementById('sync-url').value.trim(),k=document.getElementById('sync-key').value.trim();
   if(!u){alert('Cole a URL do App da Web.');return;}
   try{
-    const r=await fetch(u+'?k='+encodeURIComponent(k));
-    const t=await r.text();
+    const t=await netReq(u+'?k='+encodeURIComponent(k));
     if(t.trim().startsWith('<'))throw new Error('Resposta inesperada. Confira se publicou como "App da Web" com acesso "Qualquer pessoa".');
     const j=JSON.parse(t);
     if(j&&j.ok===false)throw new Error(j.error==='senha incorreta'?'Senha incorreta (confira a senha do script).':j.error);
@@ -2553,8 +2569,7 @@ async function conselhoIA(a){
   if(!c||!S.cfg.ai||!navigator.onLine){box.innerHTML='<p class="hint" style="margin-top:8px">'+ic('ai',14)+' O conselho por IA precisa de internet e do <b>Modo IA</b> ligado (aba Dados). Enquanto isso, valem as dicas acima.</p>';return;}
   box.innerHTML='<p class="hint" style="margin-top:8px">'+ic('ai',14)+' Consultando o conselheiro… um instante.</p>';
   try{
-    const r=await fetch(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=conselho&area='+a,{method:'POST',body:resumoConselho(a)});
-    const j=await r.json();
+    const j=JSON.parse(await netReq(c.url+'?k='+encodeURIComponent(c.key||'')+'&action=conselho&area='+a,resumoConselho(a)));
     if(j&&j.ok&&j.texto){
       box.innerHTML='<div class="card" style="background:var(--bg);margin-top:10px"><h3 style="text-transform:none;color:var(--gold);font-size:14px;letter-spacing:0">'+ic('ai',15)+' Conselho personalizado</h3>'+String(j.texto).split(/\n+/).filter(s=>s.trim()).map(s=>'<p style="margin:6px 0;line-height:1.55">'+esc(s.trim())+'</p>').join('')+'<p class="hint" style="margin-top:8px">Orientação gerada por IA a partir dos seus números — use com discernimento e oração.</p></div>';
     }else box.innerHTML='<p class="hint" style="margin-top:8px">Não consegui gerar o conselho agora'+(j&&j.error?' ('+esc(j.error)+')':'')+'. Confira se o Apps Script foi atualizado com a versão que tem o modo conselho.</p>';
