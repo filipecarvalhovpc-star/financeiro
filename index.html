@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AD Ágape Financeiro — v8.1 (sincronização à prova de iPhone: se o fetch falhar, refaz por XMLHttpRequest — fim do "Load failed") -->
+<!-- AD Ágape Financeiro — v8.2 (troca automática do Service Worker antigo + botão "Forçar atualização" — resolve o "Load failed" do iPhone) -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -384,6 +384,7 @@ header .brand{height:40px;width:56px}
       <button class="btn sec" id="btnSyncOff">Desativar</button>
     </div>
     <p class="hint" id="syncStatus"></p>
+    <div class="row"><button class="btn sec" id="btnSwReset"><span class="mi" data-ic="refresh" data-ics="15"></span> Forçar atualização do app</button> <span class="hint">Use se a sincronização falhar com "Load failed": limpa a versão antiga guardada no aparelho. Seus lançamentos NÃO são apagados.</span></div>
     <details>
       <summary><span class="mi" data-ic="book" data-ics="16"></span> Como configurar (uma única vez, ~10 minutos)</summary>
       <ol style="font-size:14px;line-height:1.7">
@@ -2669,7 +2670,21 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     alert(await bioRegister()?'Face ID ativado neste aparelho!':'Não foi possível ativar.');
   };
-  if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  /* Service Worker: registra, busca versão nova e assume o controle na hora.
+     Sem isto, o iPhone pode ficar preso num SW antigo interceptando a rede. */
+  if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
+    navigator.serviceWorker.register('sw.js').then(reg=>{
+      try{reg.update();}catch(e){}
+      reg.addEventListener('updatefound',()=>{
+        const nv=reg.installing;if(!nv)return;
+        nv.addEventListener('statechange',()=>{
+          if(nv.state==='installed'&&navigator.serviceWorker.controller){try{nv.postMessage({type:'SKIP_WAITING'});}catch(e){}}
+        });
+      });
+    }).catch(()=>{});
+    let _rec=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(_rec)return;_rec=true;location.reload();});
+  }
   // sessão: bloqueio automático + cronômetro + sincronização periódica
   ['click','keydown','touchstart','input'].forEach(ev=>document.addEventListener(ev,regAct,true));
   setInterval(tickSess,1000);
@@ -2846,6 +2861,16 @@ document.addEventListener('DOMContentLoaded',()=>{
     else alert('Cole a URL do App da Web (termina em /exec).');
   };
   document.getElementById('btnSyncTest').onclick=syncTest;
+  /* Escape hatch: remove Service Workers e caches antigos e recarrega.
+     Os dados ficam no aparelho e na nuvem — nada é perdido. */
+  const bSw=document.getElementById('btnSwReset');
+  if(bSw)bSw.onclick=async()=>{
+    if(!confirm('Limpar a versão antiga guardada neste aparelho e recarregar?\n\nSeus lançamentos NÃO serão apagados.'))return;
+    try{ if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister();} }catch(e){}
+    try{ if(window.caches){const ks=await caches.keys();for(const k of ks)await caches.delete(k);} }catch(e){}
+    alert('Pronto! O app vai recarregar já na versão nova.');
+    location.replace(location.pathname+'?fresh='+Date.now());
+  };
   document.getElementById('btnSyncOff').onclick=()=>{
     S.cfg.sync={url:'',key:''};
     document.getElementById('sync-url').value='';document.getElementById('sync-key').value='';
