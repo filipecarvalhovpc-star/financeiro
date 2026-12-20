@@ -2220,9 +2220,9 @@ function renderAliases(){
 }
 
 /*==== SENHA DE ABERTURA DO SISTEMA ====*/
-const SYS_DEFAULT='1994579480'; /* hash da senha geral /7898944# */
+const SYS_DEFAULT='1994579480'; /* hash da senha geral */
 function pinSysHash(){return S.cfg.pinSys||SYS_DEFAULT;}
-function pinViewHash(){return S.cfg.pinView||hash('2880');} /* senha de consulta */
+function pinViewHash(){return S.cfg.pinView||hash('2880');} /* senha de consulta (padrão) */
 let EDIT_OK=false; /* modo completo: pode lançar/editar/excluir/gerar relatório */
 function unlockDone(i){
   i.value='';document.getElementById('lock-msg').textContent='';
@@ -2395,8 +2395,8 @@ function mergeStates(loc,rem){
   const log=Object.values(lg).sort((a,b)=>(a.t||0)-(b.t||0)).slice(-800);
   const au={};[...(rem.audit||[]),...(loc.audit||[])].forEach(e=>{if(!e)return;const k=e.dia;if(!au[k]||(e.t||0)<(au[k].t||0))au[k]=e;});
   const audit=Object.values(au).sort((a,b)=>String(a.dia).localeCompare(String(b.dia))).slice(-90);
-  return {cfg,tx,pend:Object.values(pj),comp:Object.values(cj),resv:Object.values(rvj),
-    alias,del:[...del],log,audit,saved:new Date().toISOString()};
+  return {era:rem.era||loc.era,inicio:rem.inicio||loc.inicio,cfg,tx,pend:Object.values(pj),comp:Object.values(cj),resv:Object.values(rvj),
+    alias,del:[...del],log,audit,trash:loc.trash||rem.trash||[],saved:new Date().toISOString()};
 }
 async function cloudPull(silent){
   const c=syncCfg();if(!c)return;
@@ -2406,6 +2406,17 @@ async function cloudPull(silent){
     if(t.trim().startsWith('<'))throw new Error('resposta inesperada');
     const remote=JSON.parse(t);
     if(remote&&remote.ok===false)throw new Error(remote.error);
+    /* NOVA ERA (ex.: 2027): a nuvem foi zerada de propósito. O aparelho adota a base da nuvem
+       por inteiro e guarda só o que é dele (conexão, senhas locais, tema). Nada antigo volta. */
+    if(remote&&remote.era&&remote.era!==S.era){
+      const keep={};['sync','theme','themeV'].forEach(k=>{if(S.cfg&&S.cfg[k]!=null)keep[k]=S.cfg[k];});
+      S=remote;S.cfg=Object.assign({},remote.cfg||{},keep);
+      ['tx','pend','comp','resv','del','log','audit','trash'].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[];});
+      HIST=[];
+      try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}
+      refresh();syncInd('☁️ sincronizado');
+      return;
+    }
     if(remote&&remote.tx){
       const locSnap=snapSync(S),remSnap=snapSync(remote);
       if(locSnap!==remSnap){
