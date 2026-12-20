@@ -2684,6 +2684,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('lock-btn').onclick=trySysUnlock;
   document.getElementById('lock-in').addEventListener('keydown',e=>{if(e.key==='Enter')trySysUnlock();});
   setTimeout(()=>document.getElementById('lock-in').focus(),100);
+  // aberto pelo widget do iPhone (…/financeiro/#igreja): já abre no painel da Igreja; a senha/Face ID continua pedida
+  if(/^#igreja/i.test(location.hash||''))setTimeout(()=>{const b=document.querySelector('nav button[data-pg="dashI"]');if(b)b.click();},300);
   const bioBtn=document.getElementById('lock-bio');
   if(bioAvailable()&&localStorage.getItem(BIOKEY)){
     bioBtn.style.display='block';

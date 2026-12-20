@@ -1,4 +1,4 @@
-const C='fin-v9';
+const C='fin-v10';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./icon-192.png','./icon-512.png','./icon-180.png','./favicon.ico','./manifest.json','./inter-400.woff2?v=6','./inter-500.woff2?v=6','./inter-600.woff2?v=6','./inter-700.woff2?v=6','./inter-800.woff2?v=6'])).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>clients.claim()))});
 self.addEventListener('message',e=>{if(e.data&&e.data.type==='SKIP_WAITING')self.skipWaiting();});
