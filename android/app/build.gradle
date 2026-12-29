@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'br.agape.financeiro'
+  compileSdk 34
+  defaultConfig { applicationId 'br.agape.financeiro'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+  signingConfigs { rel { storeFile file('../agape-financeiro.jks'); storePassword System.getenv('KS_PASS'); keyAlias 'agape'; keyPassword System.getenv('KS_PASS') } }
+  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
+  lint { checkReleaseBuilds false; abortOnError false }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+  implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+  implementation 'androidx.appcompat:appcompat:1.7.0'
+  implementation 'androidx.biometric:biometric:1.1.0'
+  implementation 'androidx.webkit:webkit:1.11.0'
+}
