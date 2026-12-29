@@ -242,7 +242,7 @@ header .brand{height:40px;width:56px}
     <p class="hint">Gestão financeira com propósito e excelência</p>
     <input type="password" id="lock-in" placeholder="Senha" autocomplete="off">
     <button class="btn" id="lock-btn">Entrar</button>
-    <button class="btn sec" id="lock-bio" style="width:100%;margin-top:8px;display:none"><span class="mi" data-ic="faceid" data-ics="16"></span> Entrar com Face ID</button>
+    <button class="btn sec" id="lock-bio" style="width:100%;margin-top:8px;display:none"><span class="mi" data-ic="faceid" data-ics="16"></span> <span class="bioNome">Entrar com Face ID</span></button>
     <p class="hint" id="lock-msg" style="min-height:18px"></p>
   </div>
 </div>
@@ -432,7 +432,7 @@ function responder(e){
     <div class="row"><label><input type="checkbox" id="cfg-mirror"> Ao lançar salário/ajuda em "Custo Pastoral" na Igreja, criar automaticamente a entrada "Repasse Igreja" no Pessoal</label></div>
     <div class="row"><label><input type="checkbox" id="cfg-autosal"> Gastos pessoais geram automaticamente o salário pago pela igreja, mas só no que faltar: se já houver saldo próprio no pessoal (ex.: ofertas/entradas externas), ele é usado primeiro e a igreja cobre apenas a diferença (Pr. Filipe 1.700 → Pra. Anna 1.700 → Missionários 3×300 → Bônus extra se ainda faltar)</label></div>
     <div class="row"><label><input type="checkbox" id="cfg-ai"> <span class="mi" data-ic="ai" data-ics="15"></span> Modo IA quando online — usa a inteligência do Google (Gemini) para entender textos e fotos difíceis. Requer configurar a chave no seu Apps Script (te passo o passo a passo). Offline, usa as regras normais.</label></div>
-    <div class="row"><button class="btn" id="btnCfg">Salvar configurações</button> <button class="btn sec" id="btnPinSys"><span class="mi" data-ic="key" data-ics="15"></span> Alterar senha de abertura</button> <button class="btn sec" id="btnPin"><span class="mi" data-ic="lock" data-ics="15"></span> Alterar senha da área pessoal</button> <button class="btn sec" id="btnBio"><span class="mi" data-ic="faceid" data-ics="15"></span> Face ID neste aparelho</button></div>
+    <div class="row"><button class="btn" id="btnCfg">Salvar configurações</button> <button class="btn sec" id="btnPinSys"><span class="mi" data-ic="key" data-ics="15"></span> Alterar senha de abertura</button> <button class="btn sec" id="btnPin"><span class="mi" data-ic="lock" data-ics="15"></span> Alterar senha da área pessoal</button> <button class="btn sec" id="btnBio"><span class="mi" data-ic="faceid" data-ics="15"></span> <span class="bioNome2">Face ID neste aparelho</span></button></div>
     <p class="hint">As senhas protegem contra olhares casuais (abertura do sistema, painel Pessoal, relatórios pessoais, movimentos e exportações). Os dados continuam gravados no aparelho — não é criptografia.</p>
   </div>
   <div class="card">
@@ -559,8 +559,19 @@ const KEY='finfam_v2';
 let S=load();
 let HIST=[]; /* pilha para Desfazer (Ctrl+Z) */
 function load(){
-  try{const raw=localStorage.getItem(KEY);if(raw)return JSON.parse(raw);}catch(e){}
-  return {cfg:{si:{I:477.08,P:0},mirror:true,theme:'light'},tx:[],comp:[],saved:null};
+  let st=null;
+  try{const raw=localStorage.getItem(KEY);if(raw)st=JSON.parse(raw);}catch(e){}
+  /* Base 2027: um aparelho com cópia antiga e SEM sincronização ligada começa zerado
+     (com sincronização, a própria nuvem troca a base na primeira conexão). */
+  if(st&&st.era!=='2027'&&!(st.cfg&&st.cfg.sync&&st.cfg.sync.url)){
+    const tema=st.cfg&&st.cfg.theme;st=null;
+    try{localStorage.removeItem(KEY);}catch(e){}
+    if(tema){const n=novaBase();n.cfg.theme=tema;return n;}
+  }
+  return st||novaBase();
+}
+function novaBase(){
+  return {era:'2027',inicio:'2027-01',cfg:{si:{I:0,P:0},siD:{I:0,P:0},ini:{I:{},P:{}},_iniMig:true,_tsMig:1,mirror:true,theme:'light'},tx:[],comp:[],pend:[],resv:[],alias:{},del:[],saved:null};
 }
 function save(fromUndo){
   let before=null;
@@ -2250,6 +2261,7 @@ function requireEdit(){
 
 /*==== FACE ID / BIOMETRIA (WebAuthn) ====*/
 const BIOKEY='finfam_bio';
+const BIO_NOME=/Android/.test(navigator.userAgent)?'Biometria':'Face ID'; /* no Android: digital ou rosto, pelo desbloqueio do aparelho */
 function bioAvailable(){return !!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext&&window.crypto);}
 async function bioRegister(){
   try{
@@ -2278,11 +2290,11 @@ async function bioUnlock(){
 async function bioOffer(){
   // O convite automático de biometria só aparece no iPhone/iPad. No notebook, quem quiser
   // digitais (Windows Hello) ativa manualmente em Configurações → "Face ID neste aparelho".
-  if(!/iP(hone|ad|od)/.test(navigator.userAgent))return;
-  if(!bioAvailable()||localStorage.getItem(BIOKEY))return;
-  if(confirm('Ativar Face ID para entrar neste aparelho?')){
-    alert(await bioRegister()?'Face ID ativado! Na próxima abertura, use o botão "Entrar com Face ID".':'Não foi possível ativar — você pode tentar de novo em Dados → Configurações.');
-  }
+  if(!/iP(hone|ad|od)|Android/.test(navigator.userAgent))return;
+  if(!bioAvailable()||localStorage.getItem(BIOKEY)||localStorage.getItem(BIOKEY+'_nao'))return;
+  if(confirm('Ativar '+BIO_NOME+' para entrar neste aparelho?')){
+    alert(await bioRegister()?BIO_NOME+' ativado! Nas próximas aberturas ele é pedido sozinho.':'Não foi possível ativar. Você pode tentar de novo em Configurações → "'+BIO_NOME+' neste aparelho".');
+  }else{try{localStorage.setItem(BIOKEY+'_nao','1');}catch(e){}}
 }
 
 /*==== SENHA DA ÁREA PESSOAL ====*/
@@ -2687,6 +2699,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   // aberto pelo widget do iPhone (…/financeiro/#igreja): já abre no painel da Igreja; a senha/Face ID continua pedida
   if(/^#igreja/i.test(location.hash||''))setTimeout(()=>{const b=document.querySelector('nav button[data-pg="dashI"]');if(b)b.click();},300);
   const bioBtn=document.getElementById('lock-bio');
+  document.querySelectorAll('.bioNome').forEach(e=>e.textContent='Entrar com '+BIO_NOME);
+  document.querySelectorAll('.bioNome2').forEach(e=>e.textContent=BIO_NOME+' neste aparelho');
   if(bioAvailable()&&localStorage.getItem(BIOKEY)){
     bioBtn.style.display='block';
     bioBtn.onclick=async()=>{
@@ -2696,12 +2710,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     setTimeout(()=>bioBtn.click(),400);
   }
   document.getElementById('btnBio').onclick=async()=>{
-    if(!bioAvailable()){alert('Face ID/biometria funciona no app publicado (endereço https), em aparelho compatível.');return;}
+    if(!bioAvailable()){alert(BIO_NOME+' funciona no app publicado (endereço https), em aparelho compatível.');return;}
     if(localStorage.getItem(BIOKEY)){
-      if(confirm('Desativar Face ID neste aparelho?')){localStorage.removeItem(BIOKEY);alert('Face ID desativado.');}
+      if(confirm('Desativar '+BIO_NOME+' neste aparelho?')){localStorage.removeItem(BIOKEY);alert(BIO_NOME+' desativado.');}
       return;
     }
-    alert(await bioRegister()?'Face ID ativado neste aparelho!':'Não foi possível ativar.');
+    alert(await bioRegister()?BIO_NOME+' ativado neste aparelho!':'Não foi possível ativar. Confira se o aparelho tem digital ou rosto cadastrados no desbloqueio de tela.');
   };
   /* Service Worker: registra, busca versão nova e assume o controle na hora.
      Sem isto, o iPhone pode ficar preso num SW antigo interceptando a rede. */
