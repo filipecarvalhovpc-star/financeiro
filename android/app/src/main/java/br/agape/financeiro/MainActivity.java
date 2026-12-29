@@ -1,6 +1,7 @@
 package br.agape.financeiro;
 
 import android.Manifest;
+import android.app.KeyguardManager;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
@@ -32,6 +33,10 @@ import androidx.core.content.ContextCompat;
  * Financeiro Ágape: abre a plataforma (GitHub Pages) numa tela própria e entrega à página
  * a biometria do aparelho, a mesma que desbloqueia o tablet (rosto ou digital, inclusive o
  * reconhecimento facial "simples"), com o PIN do aparelho como reserva.
+ *
+ * Aparelho confiável: se o tablet tem bloqueio de tela (rosto, digital, PIN ou padrão), quem
+ * está com ele desbloqueado já provou ser o dono. Então o app entra direto, sem pedir de novo.
+ * Sem bloqueio de tela no aparelho, a página pede a senha do app.
  */
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL = "https://filipecarvalhovpc-star.github.io/financeiro/";
@@ -124,11 +129,15 @@ public class MainActivity extends AppCompatActivity {
     private class Ponte {
         @JavascriptInterface
         public boolean disponivel() {
-            return BiometricManager.from(MainActivity.this).canAuthenticate(AUTH) == BiometricManager.BIOMETRIC_SUCCESS;
+            return aparelhoProtegido() || BiometricManager.from(MainActivity.this).canAuthenticate(AUTH) == BiometricManager.BIOMETRIC_SUCCESS;
         }
 
         @JavascriptInterface
+        public boolean confiavel() { return aparelhoProtegido(); }
+
+        @JavascriptInterface
         public void autenticar() {
+            if (aparelhoProtegido()) { responder(true); return; } // o desbloqueio do tablet já confirmou o dono
             runOnUiThread(() -> {
                 BiometricPrompt bp = new BiometricPrompt(MainActivity.this, ContextCompat.getMainExecutor(MainActivity.this),
                         new BiometricPrompt.AuthenticationCallback() {
@@ -153,6 +162,11 @@ public class MainActivity extends AppCompatActivity {
                 pm.print(nome, ad, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
             });
         }
+    }
+
+    private boolean aparelhoProtegido() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure() && !km.isKeyguardLocked();
     }
 
     private void responder(boolean ok) {

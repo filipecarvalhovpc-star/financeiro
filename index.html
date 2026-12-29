@@ -432,7 +432,7 @@ function responder(e){
     <div class="row"><label><input type="checkbox" id="cfg-mirror"> Ao lançar salário/ajuda em "Custo Pastoral" na Igreja, criar automaticamente a entrada "Repasse Igreja" no Pessoal</label></div>
     <div class="row"><label><input type="checkbox" id="cfg-autosal"> Gastos pessoais geram automaticamente o salário pago pela igreja, mas só no que faltar: se já houver saldo próprio no pessoal (ex.: ofertas/entradas externas), ele é usado primeiro e a igreja cobre apenas a diferença (Pr. Filipe 1.700 → Pra. Anna 1.700 → Missionários 3×300 → Bônus extra se ainda faltar)</label></div>
     <div class="row"><label><input type="checkbox" id="cfg-ai"> <span class="mi" data-ic="ai" data-ics="15"></span> Modo IA quando online — usa a inteligência do Google (Gemini) para entender textos e fotos difíceis. Requer configurar a chave no seu Apps Script (te passo o passo a passo). Offline, usa as regras normais.</label></div>
-    <div class="row"><button class="btn" id="btnCfg">Salvar configurações</button> <button class="btn sec" id="btnPinSys"><span class="mi" data-ic="key" data-ics="15"></span> Alterar senha de abertura</button> <button class="btn sec" id="btnPin"><span class="mi" data-ic="lock" data-ics="15"></span> Alterar senha da área pessoal</button> <button class="btn sec" id="btnBio"><span class="mi" data-ic="faceid" data-ics="15"></span> <span class="bioNome2">Face ID neste aparelho</span></button></div>
+    <div class="row"><button class="btn" id="btnCfg">Salvar configurações</button> <button class="btn sec" id="btnPinSys"><span class="mi" data-ic="key" data-ics="15"></span> Alterar senha de abertura</button> <button class="btn sec" id="btnPin"><span class="mi" data-ic="lock" data-ics="15"></span> Alterar senha da área pessoal</button> <button class="btn sec" id="btnPinView"><span class="mi" data-ic="eye" data-ics="15"></span> Senha de consulta (só visualizar)</button> <button class="btn sec" id="btnBio"><span class="mi" data-ic="faceid" data-ics="15"></span> <span class="bioNome2">Face ID neste aparelho</span></button></div>
     <p class="hint">As senhas protegem contra olhares casuais (abertura do sistema, painel Pessoal, relatórios pessoais, movimentos e exportações). Os dados continuam gravados no aparelho — não é criptografia.</p>
   </div>
   <div class="card">
@@ -1872,6 +1872,7 @@ function confirmCard(id){
 function cancelCard(id){chatRemove(id);}
 function unlockPersonalChat(){
   if(UNLOCKED){renderChat();return;}
+  if(SO_CONSULTA){alert(MSG_CONSULTA);return;}
   const p=prompt('Digite a senha pessoal para ver este item:');
   if(p==null)return;
   if(hash(p)===pinHash()){UNLOCKED=true;refresh();renderChat();}else alert('Senha incorreta.');
@@ -2235,6 +2236,8 @@ const SYS_DEFAULT='1994579480'; /* hash da senha geral */
 function pinSysHash(){return S.cfg.pinSys||SYS_DEFAULT;}
 function pinViewHash(){return S.cfg.pinView||hash('2880');} /* senha de consulta (padrão) */
 let EDIT_OK=false; /* modo completo: pode lançar/editar/excluir/gerar relatório */
+let SO_CONSULTA=false; /* entrou com a senha de consulta: só vê a Igreja, nunca a área pessoal */
+const MSG_CONSULTA='O acesso de consulta não inclui a área pessoal.';
 function unlockDone(i){
   i.value='';document.getElementById('lock-msg').textContent='';
   document.getElementById('lock').classList.add('off');
@@ -2242,20 +2245,25 @@ function unlockDone(i){
 }
 function trySysUnlock(){
   const i=document.getElementById('lock-in');const h=hash(i.value);
-  if(h===pinSysHash()){EDIT_OK=true;unlockDone(i);}
-  else if(h===pinViewHash()){EDIT_OK=false;unlockDone(i);}
+  /* senha mestra: acesso completo, área pessoal já aberta */
+  if(h===pinSysHash()){EDIT_OK=true;SO_CONSULTA=false;UNLOCKED=true;unlockDone(i);refresh();}
+  /* senha de consulta: só visualização, sem área pessoal */
+  else if(h===pinViewHash()){EDIT_OK=false;SO_CONSULTA=true;UNLOCKED=false;unlockDone(i);refresh();if(document.querySelector('nav button.on[data-pg="dashP"]'))showNow('lancar');}
   else{document.getElementById('lock-msg').textContent='Senha incorreta.';i.value='';i.focus();}
 }
 function updateModeBadge(){
   const c=document.getElementById('modeChip');if(!c)return;
   c.innerHTML=ic('eye',13)+' Consulta';c.style.display=EDIT_OK?'none':'inline-block';
+  /* no acesso de consulta a área pessoal some: aba e valor do topo */
+  document.querySelectorAll('nav button[data-pg="dashP"]').forEach(b=>b.style.display=SO_CONSULTA?'none':'');
+  const cp=document.getElementById('chipP');if(cp)cp.style.display=SO_CONSULTA?'none':'';
 }
 /* Exige a senha geral para lançar/editar/excluir/gerar relatório quando em modo consulta */
 function requireEdit(){
   if(EDIT_OK)return true;
   const p=prompt('Modo consulta.\nPara lançar, editar, excluir ou gerar relatório, digite a senha geral:');
   if(p===null)return false;
-  if(hash(p)===pinSysHash()){EDIT_OK=true;updateModeBadge();toast('✅ Modo completo liberado');return true;}
+  if(hash(p)===pinSysHash()){EDIT_OK=true;SO_CONSULTA=false;UNLOCKED=true;updateModeBadge();refresh();toast('✅ Modo completo liberado');return true;}
   alert('Senha incorreta.');return false;
 }
 
@@ -2295,6 +2303,7 @@ async function bioUnlock(){
   }catch(e){return false;}
 }
 async function bioOffer(){
+  if(!EDIT_OK)return; /* só quem entrou com a senha mestra liga a biometria do aparelho */
   // O convite automático de biometria só aparece no iPhone/iPad. No notebook, quem quiser
   // digitais (Windows Hello) ativa manualmente em Configurações → "Face ID neste aparelho".
   /* No app Android: depois da 1ª entrada com a senha, a biometria do aparelho fica ligada sozinha. */
@@ -2322,6 +2331,7 @@ const PIN_DEFAULT='936036035'; /* hash da senha inicial */
 function pinHash(){return S.cfg.pinP||PIN_DEFAULT;}
 function unlockP(){
   if(UNLOCKED)return true;
+  if(SO_CONSULTA){alert(MSG_CONSULTA);return false;}
   const p=prompt('Área pessoal protegida.\nDigite a senha:');
   if(p===null)return false;
   if(hash(p)===pinHash()){UNLOCKED=true;refresh();return true;}
@@ -2329,6 +2339,7 @@ function unlockP(){
 }
 async function unlockPAsync(){
   if(UNLOCKED)return true;
+  if(SO_CONSULTA){alert(MSG_CONSULTA);return false;}
   if(bioAvailable()&&localStorage.getItem(BIOKEY)){
     try{if(await bioUnlock()){UNLOCKED=true;refresh();return true;}}catch(e){}
   }
@@ -2419,6 +2430,7 @@ function mergeStates(loc,rem){
     if(newer.cfg.si)cfg.si=Object.assign({},loc.cfg.si,newer.cfg.si);
     if(newer.cfg.siD)cfg.siD=Object.assign({},loc.cfg.siD,newer.cfg.siD);
     if(newer.cfg.ini)cfg.ini=newer.cfg.ini;   // aberturas por mês (independentes) sincronizam
+    ['pinSys','pinView','pinP'].forEach(k=>{if(newer.cfg[k])cfg[k]=newer.cfg[k];}); // senhas valem em todos os aparelhos
   }
   // Espelho de modificações e extratos diários: união entre aparelhos (nada se perde)
   const lg={};[...(rem.log||[]),...(loc.log||[])].forEach(e=>{if(e&&e.id)lg[e.id]=e;});
@@ -2644,7 +2656,7 @@ let LAST_ACT=Date.now();
 function regAct(){LAST_ACT=Date.now();}
 function isLocked(){return !document.getElementById('lock').classList.contains('off');}
 function lockNow(){
-  UNLOCKED=false;EDIT_OK=false;updateModeBadge();
+  UNLOCKED=false;EDIT_OK=false;SO_CONSULTA=false;updateModeBadge();
   document.getElementById('lock').classList.remove('off');
   document.getElementById('lock-msg').textContent='';
   const b=document.getElementById('lock-bio');
@@ -2722,7 +2734,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(bioAvailable()&&localStorage.getItem(BIOKEY)){
     bioBtn.style.display='block';
     bioBtn.onclick=async()=>{
-      if(await bioUnlock()){EDIT_OK=true;updateModeBadge();document.getElementById('lock').classList.add('off');}
+      if(await bioUnlock()){EDIT_OK=true;SO_CONSULTA=false;UNLOCKED=true;updateModeBadge();document.getElementById('lock').classList.add('off');refresh();}
       else document.getElementById('lock-msg').textContent='Não deu certo — use a senha.';
     };
     setTimeout(()=>bioBtn.click(),400);
@@ -2954,6 +2966,17 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!await unlockPAsync())return;
     const n=prompt('Nova senha da área pessoal:');
     if(n){S.cfg.pinP=hash(n);save();alert('Senha alterada.');}
+  };
+  document.getElementById('btnPinView').onclick=()=>{
+    const m=prompt('Para criar a senha de consulta, digite a senha mestra (de abertura):');
+    if(m===null)return;
+    if(hash(m)!==pinSysHash()){alert('Senha mestra incorreta.');return;}
+    const n=prompt('Nova senha de consulta.\nQuem entrar com ela só vê a Igreja: não lança, não edita e não abre a área pessoal.');
+    if(!n)return;
+    if(hash(n)===pinSysHash()){alert('A senha de consulta precisa ser diferente da senha mestra.');return;}
+    const c=prompt('Digite a nova senha de consulta de novo:');
+    if(c!==n){alert('As duas não conferem. Nada foi alterado.');return;}
+    S.cfg.pinView=hash(n);save();alert('Senha de consulta criada. Ela vale em todos os aparelhos sincronizados.');
   };
   document.getElementById('btnPinSys').onclick=()=>{
     const atual=prompt('Senha de abertura atual:');

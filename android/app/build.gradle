@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
   namespace 'br.agape.financeiro'
   compileSdk 34
-  defaultConfig { applicationId 'br.agape.financeiro'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+  defaultConfig { applicationId 'br.agape.financeiro'; minSdk 26; targetSdk 34; versionCode 2; versionName '1.1' }
   signingConfigs { rel { storeFile file('../agape-financeiro.jks'); storePassword System.getenv('KS_PASS'); keyAlias 'agape'; keyPassword System.getenv('KS_PASS') } }
   buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
   lint { checkReleaseBuilds false; abortOnError false }
