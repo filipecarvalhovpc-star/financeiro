@@ -2292,9 +2292,18 @@ async function bioOffer(){
   // digitais (Windows Hello) ativa manualmente em Configurações → "Face ID neste aparelho".
   if(!/iP(hone|ad|od)|Android/.test(navigator.userAgent))return;
   if(!bioAvailable()||localStorage.getItem(BIOKEY)||localStorage.getItem(BIOKEY+'_nao'))return;
-  if(confirm('Ativar '+BIO_NOME+' para entrar neste aparelho?')){
-    alert(await bioRegister()?BIO_NOME+' ativado! Nas próximas aberturas ele é pedido sozinho.':'Não foi possível ativar. Você pode tentar de novo em Configurações → "'+BIO_NOME+' neste aparelho".');
-  }else{try{localStorage.setItem(BIOKEY+'_nao','1');}catch(e){}}
+  /* faixa na parte de baixo (sem janela de confirmação, que alguns navegadores bloqueiam ao abrir) */
+  if(document.getElementById('bioBar'))return;
+  const bar=document.createElement('div');bar.id='bioBar';
+  bar.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-radius:18px;background:#10241A;color:#fff;border:1px solid #E3B34166;box-shadow:0 10px 30px #0008;font-weight:600';
+  bar.innerHTML='<span style="flex:1;min-width:180px">Entrar com '+BIO_NOME.toLowerCase()+' neste aparelho, sem digitar a senha?</span>'+
+    '<button class="btn" id="bioSim" style="background:#E3B341;color:#1D3A2C">Ativar</button><button class="btn sec" id="bioNao">Agora não</button>';
+  document.body.appendChild(bar);
+  document.getElementById('bioNao').onclick=()=>{bar.remove();try{localStorage.setItem(BIOKEY+'_nao','1');}catch(e){}};
+  document.getElementById('bioSim').onclick=async()=>{
+    const ok=await bioRegister();bar.remove();
+    alert(ok?BIO_NOME+' ativado! Nas próximas aberturas ele é pedido sozinho.':'Não foi possível ativar. Confira se o aparelho tem digital ou rosto cadastrados no desbloqueio de tela, e tente em Configurações → "'+BIO_NOME+' neste aparelho".');
+  };
 }
 
 /*==== SENHA DA ÁREA PESSOAL ====*/
