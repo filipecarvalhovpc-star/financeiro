@@ -2261,9 +2261,15 @@ function requireEdit(){
 
 /*==== FACE ID / BIOMETRIA (WebAuthn) ====*/
 const BIOKEY='finfam_bio';
-const BIO_NOME=/Android/.test(navigator.userAgent)?'Biometria':'Face ID'; /* no Android: digital ou rosto, pelo desbloqueio do aparelho */
-function bioAvailable(){return !!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext&&window.crypto);}
+/* App Android (APK "Financeiro Ágape"): a própria tela do app entrega a biometria do aparelho
+   (o mesmo rosto ou digital que desbloqueia o tablet, com o PIN do aparelho como reserva). */
+const NATIVO=!!(window.AgapeNative&&typeof window.AgapeNative.autenticar==='function');
+function nativoAuth(){return new Promise(res=>{window.__agapeBio=ok=>{window.__agapeBio=null;res(!!ok);};try{window.AgapeNative.autenticar();}catch(e){res(false);}});}
+if(NATIVO){window.print=()=>{try{window.AgapeNative.imprimir(document.title||'Financeiro Ágape');}catch(e){}};}
+const BIO_NOME=(NATIVO||/Android/.test(navigator.userAgent))?'Biometria':'Face ID'; /* no Android: digital ou rosto, pelo desbloqueio do aparelho */
+function bioAvailable(){if(NATIVO){try{return !!window.AgapeNative.disponivel();}catch(e){return false;}}return !!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext&&window.crypto);}
 async function bioRegister(){
+  if(NATIVO){const ok=await nativoAuth();if(ok){try{localStorage.setItem(BIOKEY,'nativo');}catch(e){}}return ok;}
   try{
     const cred=await navigator.credentials.create({publicKey:{
       challenge:crypto.getRandomValues(new Uint8Array(32)),
@@ -2277,6 +2283,7 @@ async function bioRegister(){
   }catch(e){return false;}
 }
 async function bioUnlock(){
+  if(NATIVO){if(!localStorage.getItem(BIOKEY))return false;return await nativoAuth();}
   try{
     const idb64=localStorage.getItem(BIOKEY);if(!idb64)return false;
     const id=Uint8Array.from(atob(idb64),c=>c.charCodeAt(0));
@@ -2290,6 +2297,8 @@ async function bioUnlock(){
 async function bioOffer(){
   // O convite automático de biometria só aparece no iPhone/iPad. No notebook, quem quiser
   // digitais (Windows Hello) ativa manualmente em Configurações → "Face ID neste aparelho".
+  /* No app Android: depois da 1ª entrada com a senha, a biometria do aparelho fica ligada sozinha. */
+  if(NATIVO){if(bioAvailable()&&!localStorage.getItem(BIOKEY)){try{localStorage.setItem(BIOKEY,'nativo');}catch(e){}toast('Biometria ativada: nas próximas vezes, entre com o rosto ou a digital');}return;}
   if(!/iP(hone|ad|od)|Android/.test(navigator.userAgent))return;
   if(!bioAvailable()||localStorage.getItem(BIOKEY)||localStorage.getItem(BIOKEY+'_nao'))return;
   /* faixa na parte de baixo (sem janela de confirmação, que alguns navegadores bloqueiam ao abrir) */
