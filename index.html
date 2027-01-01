@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AD Ágape Financeiro — v8.3 (sincronização por JSONP: contorna o bloqueio do Safari ao redirecionamento do Google — iPhone volta a sincronizar) -->
+<!-- AD Ágape Financeiro — v8.4 (fonte única: a nuvem manda, vence a alteração mais recente de cada item) · antes v8.3 (sincronização por JSONP: contorna o bloqueio do Safari ao redirecionamento do Google — iPhone volta a sincronizar) -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -573,16 +573,27 @@ function load(){
 function novaBase(){
   return {era:'2027',inicio:'2027-01',cfg:{si:{I:0,P:0},siD:{I:0,P:0},ini:{I:{},P:{}},_iniMig:true,_tsMig:1,mirror:true,theme:'light'},tx:[],comp:[],pend:[],resv:[],alias:{},del:[],saved:null};
 }
-/* Pendências e compromissos: o que mudou neste aparelho desde o último salvamento ganha ts novo.
-   Na sincronização vence o ts mais novo; cópia antiga (sem ts) de outro aparelho não sobrescreve mais. */
-function stampPC(beforeStr){let b={};try{b=JSON.parse(beforeStr||'{}')||{};}catch(e){}
-  ['pend','comp'].forEach(k=>{const old={};(b[k]||[]).forEach(x=>{if(x&&x.id){const{ts,...r}=x;old[x.id]=JSON.stringify(r);}});
-    (S[k]||[]).forEach(x=>{if(!x||!x.id)return;const{ts,...r}=x;if(old[x.id]!==JSON.stringify(r))x.ts=Date.now();});});}
+/* FONTE ÚNICA DE VERDADE: a base na nuvem é a oficial. Tudo que muda NESTE aparelho (lançamentos,
+   pendências, compromissos, reservas, apelidos, aberturas de mês e configurações compartilhadas)
+   ganha carimbo de tempo (ts). Na sincronização vence o ts mais novo de cada item; empate = vale a
+   nuvem. Cópia antiga de um aparelho nunca sobrescreve o dado novo, e todos convergem para o mesmo. */
+const LOCAL_CFG=['sync','theme','themeV','ini','iniTs','cfgTs','si','siD','_tsMig','_iniMig'];
+const semTs=x=>{if(!x||typeof x!=='object')return JSON.stringify(x);const{ts,...r}=x;return JSON.stringify(r);};
+function stampAll(beforeStr){
+  let b={};try{b=JSON.parse(beforeStr||'{}')||{};}catch(e){}
+  const now=Date.now();
+  ['tx','pend','comp','resv'].forEach(k=>{const old={};(b[k]||[]).forEach(x=>{if(x&&x.id)old[x.id]=semTs(x);});
+    (S[k]||[]).forEach(x=>{if(x&&x.id&&old[x.id]!==semTs(x))x.ts=now;});});
+  const oa=b.alias||{};Object.keys(S.alias||{}).forEach(k=>{const v=S.alias[k];if(v&&typeof v==='object'&&semTs(oa[k])!==semTs(v))v.ts=now;});
+  S.cfg=S.cfg||{};const oc=b.cfg||{},oi=oc.ini||{},ni=S.cfg.ini||{};
+  S.cfg.iniTs=S.cfg.iniTs||{};
+  ['I','P'].forEach(a=>{S.cfg.iniTs[a]=S.cfg.iniTs[a]||{};Object.keys(ni[a]||{}).forEach(m=>{if(JSON.stringify((oi[a]||{})[m]||null)!==JSON.stringify(ni[a][m]))S.cfg.iniTs[a][m]=now;});});
+  S.cfg.cfgTs=S.cfg.cfgTs||{};Object.keys(S.cfg).forEach(k=>{if(LOCAL_CFG.indexOf(k)<0&&JSON.stringify(oc[k])!==JSON.stringify(S.cfg[k]))S.cfg.cfgTs[k]=now;});
+}
 function save(fromUndo){
   let before=null;
   if(!fromUndo){before=localStorage.getItem(KEY);if(before){HIST.push(before);if(HIST.length>40)HIST.shift();}}
-  S.tx.forEach(t=>{if(!t.ts)t.ts=Date.now();});           // carimbo de tempo por lançamento (sincronização justa)
-  stampPC(localStorage.getItem(KEY));                      // pendências/compromissos editados aqui ganham carimbo novo
+  stampAll(localStorage.getItem(KEY));                     // carimbo de tempo no que mudou aqui (fonte única de verdade)
   if(before){try{logDiff(before);}catch(e){}}              // espelho: registra o que mudou
   S.saved=new Date().toISOString();
   try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){alert('Não foi possível salvar no navegador: '+e.message);}
@@ -590,9 +601,10 @@ function save(fromUndo){
 }
 function undo(){
   if(!HIST.length){toast('Nada para desfazer');return;}
-  const prev=HIST.pop();
+  const prev=HIST.pop(),cur=JSON.stringify(S);
   try{S=JSON.parse(prev);}catch(e){toast('Não consegui desfazer');return;}
-  try{localStorage.setItem(KEY,prev);}catch(e){}
+  stampAll(cur);                                           // o que voltou atrás vale como alteração nova
+  try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}
   schedulePush();refresh();if(typeof updateUndoBtn==='function')updateUndoBtn();
   toast('↶ Ação desfeita');
 }
@@ -2396,6 +2408,18 @@ function netReq(url,body){
 }
 function syncInd(t){var icn=/enviando/i.test(t)?'cloud-up':'cloud-check';var h=ic(icn,13)+' '+stripEmoji(t);const a=document.getElementById('syncChip');if(a)a.innerHTML=h;const b=document.getElementById('syncStatus');if(b)b.innerHTML=h;}
 function syncCfg(){return (S.cfg.sync&&S.cfg.sync.url)?S.cfg.sync:null;}
+const SYNC_URL_PADRAO='https://script.google.com/macros/s/AKfycbw-xkj0wvHekT48iqK7uM6BlRH0utnSyOSOu1TUYCXv_InrEpoo3JiyBRPvJhMWlE-U/exec';
+/* Aparelho sem conexão com a nuvem mostra dados só dele: avisa com uma faixa que leva à configuração. */
+function avisoNuvem(){
+  let el=document.getElementById('nuvemAviso');const fora=!syncCfg();
+  if(!el){if(!fora)return;const pg=document.querySelector('section.page');if(!pg)return;
+    el=document.createElement('div');el.id='nuvemAviso';el.className='no-print';
+    el.style.cssText='margin:10px 12px 0;padding:12px 14px;border-radius:14px;background:#E3B341;color:#1D3A2C;font-weight:700;font-size:14px;cursor:pointer;line-height:1.35';
+    el.innerHTML='Este aparelho não está ligado à nuvem: os valores podem estar diferentes dos outros aparelhos. Toque aqui e digite a senha da sincronização.';
+    el.onclick=()=>{show('dados');setTimeout(()=>{const k=document.getElementById('sync-key');if(k){k.scrollIntoView({block:'center'});k.focus();}},350);};
+    pg.parentNode.insertBefore(el,pg);}
+  el.style.display=fora?'block':'none';
+}
 async function cloudPush(){
   const c=syncCfg();if(!c)return;
   try{
@@ -2403,47 +2427,50 @@ async function cloudPush(){
     const t=await netReq(c.url+'?k='+encodeURIComponent(c.key||''),JSON.stringify(S));
     const j=JSON.parse(t);
     if(!j||j.ok!==true)throw new Error((j&&j.error)||'erro');
+    if(j.tx){   // o servidor devolve a base oficial: este aparelho passa a mostrar exatamente ela
+      delete j.ok;
+      const antes=snapSync(S);
+      S=mergeStates(S,j);
+      try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}
+      if(snapSync(S)!==antes)refresh();
+      if(snapSync(S)!==snapSync(j)){schedulePush();return;}   // houve alteração aqui durante o envio
+    }
     syncInd('☁️ sincronizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){syncInd('☁️ sem conexão — dados salvos neste aparelho');}
 }
 function schedulePush(){if(!syncCfg())return;clearTimeout(SYNC_TIMER);SYNC_TIMER=setTimeout(cloudPush,1200);}
 /* Fusão inteligente: une lançamentos deste aparelho com os da nuvem (por id).
    Exclusões viajam numa lista (del) para não "ressuscitarem" no outro aparelho. */
-function snapSync(s){return JSON.stringify({tx:s.tx,pend:s.pend||[],comp:s.comp||[],resv:s.resv||[],alias:s.alias||{},del:s.del||[],si:(s.cfg&&s.cfg.si)||null,siD:(s.cfg&&s.cfg.siD)||null,ini:(s.cfg&&s.cfg.ini)||null});}
+function snapSync(s){const c=s.cfg||{},sh={};Object.keys(c).sort().forEach(k=>{if(LOCAL_CFG.indexOf(k)<0)sh[k]=c[k];});
+  const ord=a=>(a||[]).slice().sort((x,y)=>String(x.id).localeCompare(String(y.id)));
+  const al={};Object.keys(s.alias||{}).sort().forEach(k=>{al[k]=s.alias[k];});
+  return JSON.stringify({tx:ord(s.tx),pend:ord(s.pend),comp:ord(s.comp),resv:ord(s.resv),alias:al,del:(s.del||[]).slice().sort(),ini:c.ini||null,cfg:sh});}
 function mergeStates(loc,rem){
   const del=new Set([...(loc.del||[]),...(rem.del||[])]);
-  const j={};
-  /* Lançamento editado nos dois aparelhos: vence a versão com carimbo de tempo (ts) mais
-     novo; empate = vale a nuvem. Isso elimina divergências eternas entre iPhone e PC. */
-  (rem.tx||[]).forEach(t=>{if(!del.has(t.id))j[t.id]=t;});
-  (loc.tx||[]).forEach(t=>{if(del.has(t.id))return;const c=j[t.id];if(!c||(t.ts||0)>(c.ts||0))j[t.id]=t;});
-  const tx=Object.values(j).sort((a,b)=>String(a.d).localeCompare(String(b.d)));
-  const pj={};
-  (rem.pend||[]).forEach(p=>{if(!del.has(p.id))pj[p.id]=p;});
-  (loc.pend||[]).forEach(p=>{if(del.has(p.id))return;const r=pj[p.id];if(!r||(p.ts||0)>(r.ts||0))pj[p.id]=p;});   // vence o ts mais novo; empate = nuvem
-  const cj={};
-  (rem.comp||[]).forEach(c=>{if(!del.has(c.id))cj[c.id]=c;});
-  (loc.comp||[]).forEach(c=>{if(del.has(c.id))return;const r=cj[c.id];if(!r||(c.ts||0)>(r.ts||0))cj[c.id]=c;});
-  const rvj={};
-  (rem.resv||[]).forEach(x=>{if(!del.has(x.id))rvj[x.id]=x;});
-  (loc.resv||[]).forEach(x=>{if(!del.has(x.id))rvj[x.id]=x;});
-  const alias=Object.assign({},rem.alias||{},loc.alias||{});
+  /* Cada item (lançamento, pendência, compromisso, reserva): vence o ts mais novo; empate = nuvem. */
+  const porId=(r,l)=>{const j={};(r||[]).forEach(x=>{if(x&&x.id&&!del.has(x.id))j[x.id]=x;});
+    (l||[]).forEach(x=>{if(!x||!x.id||del.has(x.id))return;const c=j[x.id];if(!c||(x.ts||0)>(c.ts||0))j[x.id]=x;});return Object.values(j);};
+  const tx=porId(rem.tx,loc.tx).sort((a,b)=>String(a.d).localeCompare(String(b.d)));
+  const pend=porId(rem.pend,loc.pend),comp=porId(rem.comp,loc.comp),resv=porId(rem.resv,loc.resv);
+  const alias=Object.assign({},rem.alias||{});
+  Object.keys(loc.alias||{}).forEach(k=>{const x=loc.alias[k],c=alias[k];if(!c||((x&&x.ts)||0)>((c&&c.ts)||0))alias[k]=x;});
   del.forEach(k=>{if(k in alias)delete alias[k];});   // apelidos excluídos não ressuscitam
-  // Saldo inicial (remanescente do mês anterior) sincroniza: vale o do aparelho salvo por último.
-  const cfg=Object.assign({},loc.cfg);
-  const newer=(rem&&rem.saved&&(!loc.saved||String(rem.saved)>String(loc.saved)))?rem:loc;
-  if(newer&&newer.cfg){
-    if(newer.cfg.si)cfg.si=Object.assign({},loc.cfg.si,newer.cfg.si);
-    if(newer.cfg.siD)cfg.siD=Object.assign({},loc.cfg.siD,newer.cfg.siD);
-    if(newer.cfg.ini)cfg.ini=newer.cfg.ini;   // aberturas por mês (independentes) sincronizam
-    ['pinSys','pinView','pinP'].forEach(k=>{if(newer.cfg[k])cfg[k]=newer.cfg[k];}); // senhas valem em todos os aparelhos
-  }
+  /* Configurações compartilhadas (senhas, categorias, diretrizes...): por chave, vence a mais recente.
+     As do próprio aparelho (conexão, tema) ficam como estão. */
+  const lc=loc.cfg||{},rc=rem.cfg||{},lt=lc.cfgTs||{},rt=rc.cfgTs||{};
+  const cfg=Object.assign({},lc),cfgTs=Object.assign({},lt);
+  Object.keys(rc).forEach(k=>{if(LOCAL_CFG.indexOf(k)>=0)return;if(!(k in lc)||(rt[k]||0)>=(lt[k]||0)){cfg[k]=rc[k];cfgTs[k]=Math.max(rt[k]||0,lt[k]||0);}});
+  /* Saldo inicial de cada mês: vence o mais recente; empate = nuvem. */
+  const ini={I:{},P:{}},iniTs={I:{},P:{}};
+  ['I','P'].forEach(a=>{const s1=(rc.ini||{})[a]||{},s2=(lc.ini||{})[a]||{},t1=(rc.iniTs||{})[a]||{},t2=(lc.iniTs||{})[a]||{};
+    Object.keys(s1).concat(Object.keys(s2)).forEach(m=>{const usaLoc=!!s2[m]&&(!s1[m]||(t2[m]||0)>(t1[m]||0));ini[a][m]=usaLoc?s2[m]:s1[m];iniTs[a][m]=usaLoc?(t2[m]||0):(t1[m]||0);});});
+  cfg.ini=ini;cfg.iniTs=iniTs;cfg.cfgTs=cfgTs;
   // Espelho de modificações e extratos diários: união entre aparelhos (nada se perde)
   const lg={};[...(rem.log||[]),...(loc.log||[])].forEach(e=>{if(e&&e.id)lg[e.id]=e;});
   const log=Object.values(lg).sort((a,b)=>(a.t||0)-(b.t||0)).slice(-800);
   const au={};[...(rem.audit||[]),...(loc.audit||[])].forEach(e=>{if(!e)return;const k=e.dia;if(!au[k]||(e.t||0)<(au[k].t||0))au[k]=e;});
   const audit=Object.values(au).sort((a,b)=>String(a.dia).localeCompare(String(b.dia))).slice(-90);
-  return {era:rem.era||loc.era,inicio:rem.inicio||loc.inicio,cfg,tx,pend:Object.values(pj),comp:Object.values(cj),resv:Object.values(rvj),
+  return {era:rem.era||loc.era,inicio:rem.inicio||loc.inicio,cfg,tx,pend,comp,resv,
     alias,del:[...del],log,audit,trash:loc.trash||rem.trash||[],saved:new Date().toISOString()};
 }
 async function cloudPull(silent){
@@ -2784,7 +2811,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       e.preventDefault();undo();
     }
   });
-  updateUndoBtn();
+  updateUndoBtn();avisoNuvem();
   document.getElementById('lockBtn').onclick=lockNow;
   // pendências e memória de nomes
   S.pend=S.pend||[];
@@ -2935,11 +2962,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('impFile').onchange=e=>{if(e.target.files[0])importJson(e.target.files[0]);e.target.value='';};
   // sincronização nuvem
   S.cfg.sync=S.cfg.sync||{url:'',key:''};
-  document.getElementById('sync-url').value=S.cfg.sync.url||'';
+  document.getElementById('sync-url').value=S.cfg.sync.url||SYNC_URL_PADRAO;
   document.getElementById('sync-key').value=S.cfg.sync.key||'';
   document.getElementById('btnSyncSave').onclick=()=>{
     S.cfg.sync={url:document.getElementById('sync-url').value.trim(),key:document.getElementById('sync-key').value.trim()};
     save();
+    avisoNuvem();
     if(S.cfg.sync.url){alert('Sincronização ativada! Os dados serão enviados à nuvem a cada lançamento.');cloudPull();}
     else alert('Cole a URL do App da Web (termina em /exec).');
   };
@@ -2957,7 +2985,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('btnSyncOff').onclick=()=>{
     S.cfg.sync={url:'',key:''};
     document.getElementById('sync-url').value='';document.getElementById('sync-key').value='';
-    save();syncInd('');alert('Sincronização desativada. Os dados continuam neste aparelho.');
+    save();syncInd('');avisoNuvem();alert('Sincronização desativada. Os dados continuam neste aparelho.');
   };
   document.getElementById('btnCopyGas').onclick=()=>{
     navigator.clipboard.writeText(document.getElementById('gascode').textContent)
