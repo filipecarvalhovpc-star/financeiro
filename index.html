@@ -573,10 +573,16 @@ function load(){
 function novaBase(){
   return {era:'2027',inicio:'2027-01',cfg:{si:{I:0,P:0},siD:{I:0,P:0},ini:{I:{},P:{}},_iniMig:true,_tsMig:1,mirror:true,theme:'light'},tx:[],comp:[],pend:[],resv:[],alias:{},del:[],saved:null};
 }
+/* Pendências e compromissos: o que mudou neste aparelho desde o último salvamento ganha ts novo.
+   Na sincronização vence o ts mais novo; cópia antiga (sem ts) de outro aparelho não sobrescreve mais. */
+function stampPC(beforeStr){let b={};try{b=JSON.parse(beforeStr||'{}')||{};}catch(e){}
+  ['pend','comp'].forEach(k=>{const old={};(b[k]||[]).forEach(x=>{if(x&&x.id){const{ts,...r}=x;old[x.id]=JSON.stringify(r);}});
+    (S[k]||[]).forEach(x=>{if(!x||!x.id)return;const{ts,...r}=x;if(old[x.id]!==JSON.stringify(r))x.ts=Date.now();});});}
 function save(fromUndo){
   let before=null;
   if(!fromUndo){before=localStorage.getItem(KEY);if(before){HIST.push(before);if(HIST.length>40)HIST.shift();}}
   S.tx.forEach(t=>{if(!t.ts)t.ts=Date.now();});           // carimbo de tempo por lançamento (sincronização justa)
+  stampPC(localStorage.getItem(KEY));                      // pendências/compromissos editados aqui ganham carimbo novo
   if(before){try{logDiff(before);}catch(e){}}              // espelho: registra o que mudou
   S.saved=new Date().toISOString();
   try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){alert('Não foi possível salvar no navegador: '+e.message);}
@@ -2414,10 +2420,10 @@ function mergeStates(loc,rem){
   const tx=Object.values(j).sort((a,b)=>String(a.d).localeCompare(String(b.d)));
   const pj={};
   (rem.pend||[]).forEach(p=>{if(!del.has(p.id))pj[p.id]=p;});
-  (loc.pend||[]).forEach(p=>{if(!del.has(p.id)){const r=pj[p.id];pj[p.id]=r?{...p,pago:Math.max(p.pago||0,r.pago||0)}:p;}});
+  (loc.pend||[]).forEach(p=>{if(del.has(p.id))return;const r=pj[p.id];if(!r||(p.ts||0)>(r.ts||0))pj[p.id]=p;});   // vence o ts mais novo; empate = nuvem
   const cj={};
   (rem.comp||[]).forEach(c=>{if(!del.has(c.id))cj[c.id]=c;});
-  (loc.comp||[]).forEach(c=>{if(!del.has(c.id))cj[c.id]=c;});
+  (loc.comp||[]).forEach(c=>{if(del.has(c.id))return;const r=cj[c.id];if(!r||(c.ts||0)>(r.ts||0))cj[c.id]=c;});
   const rvj={};
   (rem.resv||[]).forEach(x=>{if(!del.has(x.id))rvj[x.id]=x;});
   (loc.resv||[]).forEach(x=>{if(!del.has(x.id))rvj[x.id]=x;});
